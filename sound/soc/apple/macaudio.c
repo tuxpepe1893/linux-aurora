@@ -221,6 +221,8 @@ struct macaudio_platform_cfg {
 	 * reverts to the legacy interface.
 	 */
 	bool spk_v2_only;
+	/* Fixed rate of a capture-only speaker sense front-end, if any. */
+	unsigned int sense_fe_rate;
 };
 
 static const char *volume_control_names[] = {
@@ -3487,6 +3489,18 @@ static int macaudio_dpcm_hw_params(struct snd_pcm_substream *substream,
 	int i;
 
 	if (props->is_sense) {
+		/*
+		 * J715's AOP sense front-end has its own capture-only DAI.
+		 * Its symmetric_rate is zero on first setup. Keep the rate
+		 * negotiated with that DAI: ALSA copies this interval into
+		 * runtime->rate and divides by it at stream start.
+		 */
+		if (ma->cfg->sense_fe_rate) {
+			if (rate->min != ma->cfg->sense_fe_rate ||
+			    rate->max != ma->cfg->sense_fe_rate)
+				return -EINVAL;
+			return 0;
+		}
 		rate->min = rate->max = cpu_dai->symmetric_rate;
 		return 0;
 	}
@@ -5327,6 +5341,7 @@ static struct macaudio_platform_cfg macaudio_j713_cfg = {
  */
 static struct macaudio_platform_cfg macaudio_j715_cfg = {
 	.enable_speakers = true,
+	.sense_fe_rate = 48000,
 	.amp = AMP_SN012776,
 	.speakers = SPKR_2W1T,
 	.stereo = true,

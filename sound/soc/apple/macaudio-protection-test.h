@@ -1193,6 +1193,46 @@ static void macaudio_test_fe_setup(struct kunit *test, struct macaudio_test_spk 
 	f->be_play.private_data = f->be;
 }
 
+static void macaudio_j715_sense_keeps_negotiated_rate(struct kunit *test)
+{
+	struct macaudio_test_fe *f = kunit_kzalloc(test, sizeof(*f), GFP_KERNEL);
+	struct snd_pcm_hw_params *params;
+	struct macaudio_test_spk t;
+	struct snd_interval *rate;
+	struct snd_soc_dai *cpu;
+
+	KUNIT_ASSERT_NOT_NULL(test, f);
+	cpu = kunit_kzalloc(test, sizeof(*cpu), GFP_KERNEL);
+	params = kunit_kzalloc(test, sizeof(*params), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, cpu);
+	KUNIT_ASSERT_NOT_NULL(test, params);
+	macaudio_test_spk_card(test, &t, &macaudio_j715_cfg, SN012776_0DB);
+	macaudio_test_fe_setup(test, &t, f);
+	list_move(&f->dpcm.list_be, &f->fe->dpcm[SNDRV_PCM_STREAM_CAPTURE].be_clients);
+	f->props[0].is_sense = true;
+	f->fe->dais = &cpu;
+
+	/* The playback rate belongs to the back-end, not this fresh DAI. */
+	t.ma->speaker_sample_rate = 48000;
+	rate = hw_param_interval(params, SNDRV_PCM_HW_PARAM_RATE);
+	rate->min = 48000;
+	rate->max = 48000;
+	KUNIT_ASSERT_EQ(test, macaudio_fe_hw_params(&f->cap, params), 0);
+	KUNIT_EXPECT_EQ(test, rate->min, 48000U);
+	KUNIT_EXPECT_EQ(test, rate->max, 48000U);
+	rate->min = 44100;
+	rate->max = 44100;
+	KUNIT_EXPECT_EQ(test, macaudio_fe_hw_params(&f->cap, params), -EINVAL);
+
+	/* Boards without a fixed sense rate retain the symmetric-rate path. */
+	t.ma->cfg = &macaudio_j713_cfg;
+	cpu->symmetric_rate = 48000;
+	KUNIT_ASSERT_EQ(test, macaudio_fe_hw_params(&f->cap, params), 0);
+	KUNIT_EXPECT_EQ(test, rate->min, 48000U);
+	KUNIT_EXPECT_EQ(test, rate->max, 48000U);
+	t.ma->link_props = NULL;
+}
+
 /* Refused starts: -EPERM as before, each one counted, reported at the next grant */
 static void macaudio_spk_refused_starts_are_counted(struct kunit *test)
 {
@@ -1468,6 +1508,7 @@ static struct kunit_case macaudio_protection_cases[] = {
 	KUNIT_CASE(macaudio_spk_hibernation_floors),
 	KUNIT_CASE(macaudio_spk_sleep_notifier_is_first),
 	KUNIT_CASE(macaudio_spk_sleep_skips_a_card_without_speakers),
+	KUNIT_CASE(macaudio_j715_sense_keeps_negotiated_rate),
 	KUNIT_CASE(macaudio_spk_refused_starts_are_counted),
 	KUNIT_CASE(macaudio_spk_be_follows_its_fe_start),
 	KUNIT_CASE(macaudio_spk_refusals_are_quiet),
